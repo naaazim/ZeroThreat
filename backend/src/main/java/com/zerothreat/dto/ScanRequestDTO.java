@@ -26,6 +26,8 @@ public class ScanRequestDTO {
         private String service;
         private String version;
         private String state;
+        // Optional, e.g. cpe:/a:apache:http_server:2.2.8
+        private String cpe;
     }
 
     @Data

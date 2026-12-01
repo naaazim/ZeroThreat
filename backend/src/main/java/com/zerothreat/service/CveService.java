@@ -8,18 +8,23 @@ import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestTemplate;
 import org.springframework.web.util.UriComponentsBuilder;
 
+import java.net.URI;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
 
 @Slf4j
 @Service
 public class CveService {
+
+    private static final int MAX_CVES_PER_SERVICE = 20;
 
     @Value("${nvd.api.url:https://services.nvd.nist.gov/rest/json/cves/2.0}")
     private String nvdApiUrl;
@@ -35,32 +40,51 @@ public class CveService {
     private long lastRequestTime = 0;
 
     public CveService() {
-        this.restTemplate = new RestTemplate();
+        // Never let a stuck NVD request block every scan
+        SimpleClientHttpRequestFactory requestFactory = new SimpleClientHttpRequestFactory();
+        requestFactory.setConnectTimeout(10_000);
+        requestFactory.setReadTimeout(60_000);
+        this.restTemplate = new RestTemplate(requestFactory);
         this.objectMapper = new ObjectMapper();
     }
 
     /**
-     * Search for CVEs based on product name and version using keyword search
+     * CVEs of a detected service, most severe first.
+     *
+     * @param nmapCpe           CPE reported by Nmap, may be null
+     * @param productAndVersion e.g. "Apache httpd 2.2.8"
      */
-    public List<CveData> searchCvesByKeyword(String product, String version) {
-        if (product == null || product.isBlank()) {
-            return new ArrayList<>();
+    public List<CveData> findCves(String nmapCpe, String productAndVersion) {
+        List<CveData> cves = ServiceIdentity.toCpeName(nmapCpe)
+                .map(cpe -> search("cpeName", cpe))
+                .orElseGet(List::of);
+
+        // Some products are named differently by Nmap and the NVD
+        if (cves.isEmpty()) {
+            cves = ServiceIdentity.toKeyword(productAndVersion)
+                    .map(keyword -> search("keywordSearch", keyword))
+                    .orElseGet(List::of);
         }
 
+        return cves.stream()
+                .sorted(Comparator.comparing(CveData::getCvssV3Score, Comparator.nullsLast(Comparator.reverseOrder())))
+                .limit(MAX_CVES_PER_SERVICE)
+                .toList();
+    }
+
+    // Synchronized so that concurrent scans share the NVD rate limit
+    private synchronized List<CveData> search(String parameter, String value) {
         try {
             // Rate limiting: wait if needed
             enforceRateLimit();
+            log.info("Searching CVEs with {}={}", parameter, value);
 
-            // Build search keyword from product and version
-            String keyword = buildSearchKeyword(product, version);
-            log.info("Searching CVEs for: {}", keyword);
-
-            // Build API URL
-            UriComponentsBuilder uriBuilder = UriComponentsBuilder.fromHttpUrl(nvdApiUrl)
-                    .queryParam("keywordSearch", keyword)
-                    .queryParam("resultsPerPage", "20");
-
-            String url = uriBuilder.toUriString();
+            // A URI, not a String: RestTemplate would encode a String a second time
+            URI uri = UriComponentsBuilder.fromHttpUrl(nvdApiUrl)
+                    .queryParam(parameter, "{value}")
+                    .encode()
+                    .buildAndExpand(value)
+                    .toUri();
 
             // Prepare headers
             HttpHeaders headers = new HttpHeaders();
@@ -68,23 +92,20 @@ public class CveService {
                 headers.set("apiKey", nvdApiKey);
             }
 
-            HttpEntity<String> entity = new HttpEntity<>(headers);
-
             // Make API call
-            ResponseEntity<String> response = restTemplate.exchange(
-                    url,
-                    HttpMethod.GET,
-                    entity,
-                    String.class);
-
             lastRequestTime = System.currentTimeMillis();
+            ResponseEntity<String> response = restTemplate.exchange(
+                    uri,
+                    HttpMethod.GET,
+                    new HttpEntity<>(headers),
+                    String.class);
 
             // Parse response
             return parseCveResponse(response.getBody());
 
         } catch (Exception e) {
-            log.error("Error searching CVEs for {} {}: {}", product, version, e.getMessage());
-            return new ArrayList<>();
+            log.error("Error searching CVEs with {}={}: {}", parameter, value, e.getMessage());
+            return List.of();
         }
     }
 
@@ -105,21 +126,6 @@ public class CveService {
                 log.warn("Rate limiting sleep interrupted");
             }
         }
-    }
-
-    /**
-     * Build search keyword from product and version
-     */
-    private String buildSearchKeyword(String product, String version) {
-        String cleanProduct = product.trim();
-
-        // If version is provided and not empty, include it
-        if (version != null && !version.isBlank()) {
-            String cleanVersion = version.trim();
-            return cleanProduct + " " + cleanVersion;
-        }
-
-        return cleanProduct;
     }
 
     /**

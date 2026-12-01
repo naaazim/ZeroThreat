@@ -30,12 +30,22 @@ public class JwtTokenProvider {
 
     public String generateToken(Authentication authentication) {
         UserDetails userPrincipal = (UserDetails) authentication.getPrincipal();
+        return generateToken(userPrincipal.getUsername(), jwtExpiration);
+    }
 
+    public String generateToken(String username) {
+        return generateToken(username, jwtExpiration);
+    }
+
+    /**
+     * Generate a token for a user with a specific lifetime (in milliseconds)
+     */
+    public String generateToken(String username, long lifetimeMs) {
         Date now = new Date();
-        Date expiryDate = new Date(now.getTime() + jwtExpiration);
+        Date expiryDate = new Date(now.getTime() + lifetimeMs);
 
         return Jwts.builder()
-                .subject(userPrincipal.getUsername())
+                .subject(username)
                 .issuedAt(now)
                 .expiration(expiryDate)
                 .signWith(getSigningKey())
@@ -50,6 +60,19 @@ public class JwtTokenProvider {
                 .getPayload();
 
         return claims.getSubject();
+    }
+
+    /**
+     * When the token was issued, in epoch seconds
+     */
+    public long getIssuedAtFromToken(String token) {
+        return Jwts.parser()
+                .verifyWith(getSigningKey())
+                .build()
+                .parseSignedClaims(token)
+                .getPayload()
+                .getIssuedAt()
+                .getTime() / 1000;
     }
 
     public boolean validateToken(String authToken) {

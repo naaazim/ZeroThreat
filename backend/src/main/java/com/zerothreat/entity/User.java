@@ -29,6 +29,17 @@ public class User {
     @Column(nullable = false)
     private String password;
 
+    @Column(name = "display_name", length = 60)
+    private String displayName;
+
+    // False for accounts created through Google or GitHub
+    @Column(name = "password_set", nullable = false)
+    private boolean passwordSet = true;
+
+    // Epoch seconds: session tokens issued earlier are refused
+    @Column(name = "tokens_valid_from", nullable = false)
+    private long tokensValidFrom = 0;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

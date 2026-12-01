@@ -1,5 +1,6 @@
 package com.zerothreat.security;
 
+import com.zerothreat.repository.UserRepository;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -27,13 +28,16 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
     @Autowired
     private UserDetailsService userDetailsService;
 
+    @Autowired
+    private UserRepository userRepository;
+
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
             throws ServletException, IOException {
         try {
             String jwt = getJwtFromRequest(request);
 
-            if (StringUtils.hasText(jwt) && tokenProvider.validateToken(jwt)) {
+            if (StringUtils.hasText(jwt) && tokenProvider.validateToken(jwt) && isStillAccepted(jwt)) {
                 String username = tokenProvider.getUsernameFromToken(jwt);
 
                 UserDetails userDetails = userDetailsService.loadUserByUsername(username);
@@ -48,6 +52,13 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         }
 
         filterChain.doFilter(request, response);
+    }
+
+    /** Changing the password closes the sessions opened before */
+    private boolean isStillAccepted(String jwt) {
+        return userRepository.findByUsername(tokenProvider.getUsernameFromToken(jwt))
+                .map(user -> tokenProvider.getIssuedAtFromToken(jwt) >= user.getTokensValidFrom())
+                .orElse(false);
     }
 
     private String getJwtFromRequest(HttpServletRequest request) {

@@ -1,0 +1,27 @@
+# Copiez ce fichier en backend/config/application.properties, puis remplacez chaque <YOUR_...>.
+# La copie est ignorée par Git : n'y mettez jamais de valeur réelle dans ce modèle.
+
+server.port=8080
+
+# Base de données
+spring.datasource.url=jdbc:postgresql://localhost:5432/zerothreat
+spring.datasource.username=<YOUR_DATABASE_USER>
+spring.datasource.password=<YOUR_DATABASE_PASSWORD>
+
+# Signature des sessions : openssl rand -hex 48
+jwt.secret=<YOUR_JWT_SECRET>
+# Durée d'une session, en millisecondes (24 h)
+jwt.expiration=86400000
+
+# Adresse du frontend
+cors.allowed-origins=http://localhost:3000
+app.frontend-url=http://localhost:3000
+
+# Facultatif : clé NVD, https://nvd.nist.gov/developers/request-an-api-key
+nvd.api.key=
+
+# Facultatif : connexion Google et GitHub. Laissez vide pour ne pas les proposer.
+oauth.google.client-id=
+oauth.google.client-secret=
+oauth.github.client-id=
+oauth.github.client-secret=

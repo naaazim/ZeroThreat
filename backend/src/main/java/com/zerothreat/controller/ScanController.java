@@ -15,6 +15,7 @@ import java.util.Map;
 import java.util.HashMap;
 import org.springframework.http.HttpStatus;
 
+import java.security.Principal;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -30,9 +31,11 @@ public class ScanController {
      * Endpoint to receive scan results from Python scanner
      */
     @PostMapping("/results")
-    public ResponseEntity<Map<String, Object>> receiveScanResults(@Valid @RequestBody ScanRequestDTO request) {
+    public ResponseEntity<Map<String, Object>> receiveScanResults(
+            @Valid @RequestBody ScanRequestDTO request,
+            Principal principal) {
         try {
-            Scan scan = scanService.createScanFromRequest(request);
+            Scan scan = scanService.createScanFromRequest(request, principal.getName());
 
             Map<String, Object> response = new HashMap<>();
             response.put("success", true);
@@ -50,13 +53,14 @@ public class ScanController {
     }
 
     /**
-     * Get all scans (paginated)
+     * Get the current user's scans (paginated)
      */
     @GetMapping
     public ResponseEntity<Page<ScanResponseDTO>> getAllScans(
             @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "10") int size) {
-        Page<ScanResponseDTO> scans = scanService.getAllScans(page, size);
+            @RequestParam(defaultValue = "10") int size,
+            Principal principal) {
+        Page<ScanResponseDTO> scans = scanService.getScansForUser(principal.getName(), page, size);
         return ResponseEntity.ok(scans);
     }
 
@@ -64,10 +68,10 @@ public class ScanController {
      * Get detailed scan results by ID
      */
     @GetMapping("/{id}")
-    public ResponseEntity<ScanResponseDTO> getScanById(@PathVariable Long id) {
+    public ResponseEntity<ScanResponseDTO> getScanById(@PathVariable Long id, Principal principal) {
         System.out.println(">>> getScanById called with id = " + id);
         try {
-            ScanResponseDTO scan = scanService.getScanById(id);
+            ScanResponseDTO scan = scanService.getScanForUser(id, principal.getName());
             return ResponseEntity.ok(scan);
         } catch (RuntimeException e) {
             System.out.println(">>> getScanById error: " + e.getMessage());
@@ -80,12 +84,10 @@ public class ScanController {
      */
     @PostMapping("/launch")
     public ResponseEntity<Map<String, Object>> launchScan(
-            @Valid @RequestBody com.zerothreat.dto.LaunchScanRequestDTO request) {
+            @Valid @RequestBody com.zerothreat.dto.LaunchScanRequestDTO request,
+            Principal principal) {
         try {
-            // In a real app, we would get the user ID from the security context
-            Long userId = 1L;
-
-            scanService.launchScan(request.getTarget(), userId);
+            scanService.launchScan(request.getTarget(), principal.getName());
 
             Map<String, Object> response = new HashMap<>();
             response.put("success", true);
