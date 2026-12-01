@@ -18,6 +18,8 @@ class Config:
         'http://localhost:8080/api/scans/results'
     )
     API_TOKEN = os.getenv('API_TOKEN', '')
+    # The backend answers once CVEs are looked up, about 6 seconds per service
+    API_TIMEOUT = int(os.getenv('API_TIMEOUT', 1800))
     
     # Scan Timeouts (in seconds)
     NMAP_TIMEOUT = int(os.getenv('NMAP_TIMEOUT', 300))  # 5 minutes

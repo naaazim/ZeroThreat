@@ -4,6 +4,9 @@ ZeroThreat - Vulnerability Scanner
 Automated security scanning using Nmap, SQLMap, and Nikto
 """
 
+import tempfile
+import io
+import csv
 import subprocess
 import json
 import re
@@ -162,16 +165,23 @@ class VulnerabilityScanner:
                         product = service_elem.get('product', '')
                         version = service_elem.get('version', '')
                         service_info = f"{product} {version}".strip() or service_name
+                        # Application CPE, used by the backend to look up CVEs
+                        cpe = next(
+                            (c.text for c in service_elem.findall('cpe') if c.text and c.text.startswith('cpe:/a:')),
+                            None
+                        )
                     else:
                         service_name = 'unknown'
                         service_info = ''
+                        cpe = None
                     
                     ports.append({
                         "port": int(port_id),
                         "protocol": protocol,
                         "state": state,
                         "service": service_name,
-                        "version": service_info
+                        "version": service_info,
+                        "cpe": cpe
                     })
             
             logger.info(f"Parsed {len(ports)} open ports from XML")
@@ -193,24 +203,27 @@ class VulnerabilityScanner:
         logger.info(f"Starting SQLMap scan on {self.target_url}")
         
         try:
-            # SQLMap command: --batch (non-interactive), --risk/level for thoroughness
-            cmd = [
-                "sqlmap",
-                "-u", self.target_url,
-                "--batch",  # Non-interactive mode
-                "--risk=1",  # Risk level (1-3)
-                "--level=1",  # Test level (1-5)
-                "--output-dir=/tmp/sqlmap_output",
-                "--flush-session",
-                "--fresh-queries"
-            ]
-            
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=Config.SQLMAP_TIMEOUT
-            )
+            # One directory per scan, so that concurrent scans never share a session
+            with tempfile.TemporaryDirectory(prefix="zerothreat_sqlmap_") as tmp_dir:
+                # SQLMap command: --batch (non-interactive), --risk/level for thoroughness
+                cmd = [
+                    "sqlmap",
+                    "-u", self.target_url,
+                    "--batch",  # Non-interactive mode
+                    "--risk=1",  # Risk level (1-3)
+                    "--level=1",  # Test level (1-5)
+                    f"--output-dir={tmp_dir}",
+                    "--flush-session",
+                    "--fresh-queries"
+                ]
+
+                result = subprocess.run(
+                    cmd,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=Config.SQLMAP_TIMEOUT
+                )
             
             # Parse SQLMap output
             sqlmap_results = self._parse_sqlmap_output(result.stdout)
@@ -229,31 +242,39 @@ class VulnerabilityScanner:
             return []
     
     def _parse_sqlmap_output(self, output: str) -> List[Dict]:
-        """Parse SQLMap output to extract vulnerability information"""
+        """
+        Parse SQLMap output to extract vulnerability information
+
+        Only the report of confirmed injection points is read. Progress messages also
+        contain the word "injectable" ("do not appear to be injectable").
+        """
         vulnerabilities = []
-        
-        # Check for SQL injection indicators
-        if "is vulnerable" in output.lower() or "injectable" in output.lower():
-            # Extract parameter and injection type
-            param_pattern = r"Parameter: ([^\s]+)"
-            type_pattern = r"Type: ([^\n]+)"
-            payload_pattern = r"Payload: ([^\n]+)"
-            
-            param_match = re.search(param_pattern, output)
-            type_match = re.search(type_pattern, output)
-            payload_match = re.search(payload_pattern, output)
-            
-            vulnerabilities.append({
-                "vulnerability_type": type_match.group(1) if type_match else "SQL Injection",
-                "parameter": param_match.group(1) if param_match else "unknown",
-                "payload": payload_match.group(1) if payload_match else "",
-                "description": "SQL injection vulnerability detected"
-            })
-        
-        # If no vulnerabilities found
-        if not vulnerabilities and "all tested parameters" in output.lower():
+
+        reports = re.findall(
+            r"^sqlmap (?:identified|resumed) the following injection point.*?^---$(.*?)^---$",
+            output,
+            re.MULTILINE | re.DOTALL
+        )
+        for report in reports:
+            # One entry per vulnerable parameter, whatever the number of techniques
+            for block in re.split(r"^(?=Parameter: )", report, flags=re.MULTILINE):
+                parameter = re.match(r"Parameter: (.+)", block)
+                if not parameter:
+                    continue
+                types = re.findall(r"^\s+Type: (.+)$", block, re.MULTILINE)
+                titles = re.findall(r"^\s+Title: (.+)$", block, re.MULTILINE)
+                payloads = re.findall(r"^\s+Payload: (.+)$", block, re.MULTILINE)
+                vulnerabilities.append({
+                    # 100 and 255 characters at most in the database
+                    "vulnerability_type": (", ".join(types) or "SQL Injection")[:100],
+                    "parameter": parameter.group(1).strip()[:255],
+                    "payload": payloads[0] if payloads else "",
+                    "description": "; ".join(titles) or "SQL injection vulnerability detected"
+                })
+
+        if not vulnerabilities:
             logger.info("No SQL injection vulnerabilities detected")
-        
+
         return vulnerabilities
     
     def run_nikto_scan(self) -> List[Dict]:
@@ -263,57 +284,85 @@ class VulnerabilityScanner:
         Returns:
             List of detected web vulnerabilities
         """
-        logger.info(f"Starting Nikto scan on {self.target_url}")
+        nikto_url = self._nikto_target(self.target_url)
+        logger.info(f"Starting Nikto scan on {nikto_url}")
         
-        try:
-            # Nikto command: -h (host), -output (JSON format if supported)
+        # One directory per scan: a shared file would mix the results of several scans
+        with tempfile.TemporaryDirectory(prefix="zerothreat_nikto_") as tmp_dir:
+            report = Path(tmp_dir) / "report.csv"
             cmd = [
                 "nikto",
-                "-h", self.target_url,
+                "-h", nikto_url,
                 "-Format", "csv",
-                "-output", "/tmp/nikto_output.csv"
+                "-output", str(report),
+                "-maxtime", f"{Config.NIKTO_TIMEOUT}s",
+                "-ask", "no"  # Never prompt, never send anything to the Nikto project
             ]
-            
-            result = subprocess.run(
-                cmd,
-                capture_output=True,
-                text=True,
-                timeout=Config.NIKTO_TIMEOUT
-            )
-            
-            # Parse Nikto output
-            nikto_results = self._parse_nikto_output(result.stdout)
-            logger.info(f"Nikto scan completed: {len(nikto_results)} findings")
-            
-            return nikto_results
-            
-        except subprocess.TimeoutExpired:
-            logger.error(f"Nikto scan timed out after {Config.NIKTO_TIMEOUT}s")
-            return []
-        except FileNotFoundError:
-            logger.error("Nikto not found. Please install nikto.")
-            return []
-        except Exception as e:
-            logger.error(f"Nikto scan error: {str(e)}")
-            return []
-    
-    def _parse_nikto_output(self, output: str) -> List[Dict]:
-        """Parse Nikto output to extract vulnerability information"""
+
+            try:
+                # Nikto stops by itself at maxtime, the margin is a safety net
+                result = subprocess.run(
+                    cmd,
+                    stdin=subprocess.DEVNULL,
+                    capture_output=True,
+                    text=True,
+                    timeout=Config.NIKTO_TIMEOUT + 30
+                )
+                # The exit code is not reliable: Nikto returns 1 when it finds something
+                if not report.exists():
+                    logger.error(f"Nikto wrote no report: {(result.stderr or result.stdout).strip()[:300]}")
+            except subprocess.TimeoutExpired:
+                logger.error(f"Nikto scan timed out after {Config.NIKTO_TIMEOUT}s, keeping partial results")
+            except FileNotFoundError:
+                logger.error("Nikto not found. Please install nikto.")
+                return []
+            except Exception as e:
+                logger.error(f"Nikto scan error: {str(e)}")
+
+            if not report.exists():
+                return []
+
+            # newline='' is required by the csv module
+            with open(report, newline='', encoding='utf-8', errors='replace') as f:
+                nikto_results = self._parse_nikto_report(f.read())
+
+        logger.info(f"Nikto scan completed: {len(nikto_results)} findings")
+        return nikto_results
+
+    @staticmethod
+    def _nikto_target(url: str) -> str:
+        """
+        Nikto treats the path as a directory: http://host/app/page.php?id=1 would make it
+        look for files under /app/page.php/. Keep the directory of a page instead.
+        """
+        parsed = urlparse(url)
+        directory, _, last_segment = parsed.path.rpartition("/")
+        is_page = "." in last_segment or bool(parsed.query)
+        path = f"{directory}/" if is_page and last_segment else parsed.path
+        return urlunparse((parsed.scheme, parsed.netloc, path, "", "", ""))
+
+    def _parse_nikto_report(self, report: str) -> List[Dict]:
+        """
+        Parse a Nikto CSV report.
+        Columns: host, IP, port, reference, method, URI, message
+        """
         findings = []
-        
-        # Parse CSV-like output
-        lines = output.strip().split('\n')
-        for line in lines:
-            if line and not line.startswith('#'):
-                parts = line.split(',')
-                if len(parts) >= 4:
-                    findings.append({
-                        "osvdb_id": parts[0].strip('"') if len(parts) > 0 else "",
-                        "method": parts[1].strip('"') if len(parts) > 1 else "GET",
-                        "uri": parts[2].strip('"') if len(parts) > 2 else "/",
-                        "description": parts[3].strip('"') if len(parts) > 3 else ""
-                    })
-        
+
+        for row in csv.reader(io.StringIO(report, newline='')):
+            # Skips the version line and the server banner, which has no method
+            if len(row) < 7 or not row[4]:
+                continue
+            reference, method, uri = row[3], row[4], row[5]
+            message = ",".join(row[6:]).strip()
+            is_link = reference.startswith(("http://", "https://"))
+            findings.append({
+                # 50, 10 and 500 characters at most in the database
+                "osvdb_id": "" if is_link else reference[:50],
+                "method": method[:10],
+                "uri": (uri or "/")[:500],
+                "description": f"{message} ({reference})" if is_link else message
+            })
+
         return findings
     
     def aggregate_results(self) -> Dict:
@@ -366,7 +415,7 @@ class VulnerabilityScanner:
                 Config.API_ENDPOINT,
                 json=results,
                 headers=headers,
-                timeout=30
+                timeout=Config.API_TIMEOUT
             )
             
             if response.status_code in [200, 201]:
