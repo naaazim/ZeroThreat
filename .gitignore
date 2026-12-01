@@ -65,3 +65,10 @@ temp/
 # Scanner output
 /tmp/sqlmap_output/
 /tmp/nikto_output.csv
+
+# Configuration réelle : seul le modèle .example est versionné
+application.properties
+application-*.properties
+application.yml
+application-*.yml
+client_secret*.json

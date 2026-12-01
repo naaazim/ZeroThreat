@@ -1,123 +1,206 @@
 # ZeroThreat
 
-**ZeroThreat** est une plateforme SaaS professionnelle de scan automatisé de vulnérabilités. Elle centralise et orchestre trois outils de sécurité majeurs (**Nmap**, **SQLMap**, **Nikto**) et intègre la base de données **NVD** pour la détection automatique des CVEs, le tout via une interface web moderne et intuitive.
+Plateforme de scan de vulnérabilités. Elle lance **Nmap**, **SQLMap** et **Nikto** sur une cible, puis rapproche les services trouvés des **CVE** de la base [NVD](https://nvd.nist.gov).
 
-## Fonctionnalités
+> **Usage autorisé uniquement.** Ne scannez que vos propres systèmes, ou ceux pour lesquels vous avez une autorisation écrite. Scanner sans autorisation est illégal.
 
-- **Orchestration de Scans** : Lancement automatisé et séquentiel de Nmap, SQLMap et Nikto.
-- **Détection de Ports & Services** : Identification précise des ports ouverts et des versions de services.
-- **Détection de Vulnérabilités Web** : Scan des failles web courantes (XSS, configurations par défaut, fichiers sensibles).
-- **Détection d'Injections SQL** : Tests automatisés sur les paramètres GET/POST.
-- **Intégration CVE (NVD)** : Corrélation automatique des services détectés avec la base de données nationale des vulnérabilités (NVD) pour identifier les CVEs critiques.
-- **Tableau de Bord Unifié** : Visualisation centralisée des résultats avec graphiques interactifs et statistiques.
-- **Authentification Sécurisée** : Gestion des utilisateurs via JWT (JSON Web Tokens).
+## Ce que fait ZeroThreat
 
-## Stack Technique
+- **Scan réseau** : les 100 ports TCP les plus courants, avec services et versions.
+- **Injections SQL** : test des paramètres de l'URL indiquée.
+- **Failles web** : fichiers sensibles, en-têtes manquants, configurations par défaut.
+- **CVE** : les 20 plus graves par service, avec score CVSS.
+- **Rapport** : gravité, scores, carte des ports et résultats détaillés.
+- **Comptes** : mot de passe, Google ou GitHub. Chacun ne voit que ses propres scans.
+- **Profil** : photo, nom affiché, mot de passe, comptes liés.
 
-### Backend
-- **Langage** : Java 17
-- **Framework** : Spring Boot 3.2
-- **Sécurité** : Spring Security + JWT
-- **Base de données** : PostgreSQL 15
-- **Migration** : Flyway
-- **Build** : Maven
+## Technologies
 
-### Frontend
-- **Framework** : React 18
-- **UI Library** : Material-UI (MUI) v5
-- **Visualisation** : Chart.js
-- **Build** : Vite
-- **Client HTTP** : Axios
+| Partie | Outils |
+|---|---|
+| Backend | Java 17, Spring Boot 3.2, Spring Security (JWT, OAuth2), Flyway |
+| Frontend | React 18 (Create React App) |
+| Scanner | Python 3.9+, Nmap, SQLMap, Nikto |
+| Base de données | PostgreSQL 15 ou plus |
 
-### Scanner Engine
-- **Langage** : Python 3.10+
-- **Outils intégrés** : Nmap, SQLMap, Nikto
-- **Communication** : API REST & WebSocket
+## Lancer le projet en local
 
-## Prérequis
+### 1. Installer les prérequis
 
-- Java 17+
-- Node.js 18+
-- Python 3.10+
-- PostgreSQL 15+
-- Outils systèmes : `nmap`, `sqlmap`, `nikto` installés et accessibles dans le PATH.
+Java 17+, Maven, Node.js 18+, Python 3.9+, PostgreSQL 15+, Nmap, SQLMap et Nikto.
 
-## Installation
+**macOS** (avec [Homebrew](https://brew.sh)) :
 
-### 1. Base de Données
+```bash
+brew install openjdk@17 maven node python postgresql@16 nmap sqlmap nikto
+```
 
-Créez une base de données PostgreSQL :
+```bash
+brew services start postgresql@16
+```
+
+**Ubuntu / Debian** :
+
+```bash
+sudo apt install openjdk-17-jdk maven nodejs npm python3 python3-venv postgresql nmap sqlmap nikto
+```
+
+### 2. Cloner le dépôt
+
+```bash
+git clone https://github.com/naaazim/ZeroThreat.git
+```
+
+```bash
+cd ZeroThreat
+```
+
+### 3. Créer la base de données
+
+Ouvrez PostgreSQL (`psql postgres` sur macOS, `sudo -u postgres psql` sur Linux), puis :
 
 ```sql
-CREATE DATABASE zerothreat_db;
-CREATE USER zerothreat WITH PASSWORD '<your_database_password>';
-GRANT ALL PRIVILEGES ON DATABASE zerothreat_db TO zerothreat;
+CREATE USER <YOUR_DATABASE_USER> WITH PASSWORD '<YOUR_DATABASE_PASSWORD>';
+CREATE DATABASE zerothreat OWNER <YOUR_DATABASE_USER>;
 ```
 
-### 2. Backend (Spring Boot)
+Les tables sont créées automatiquement au premier démarrage du backend (Flyway).
 
-Configuration dans `backend/src/main/resources/application.properties` :
-
-```properties
-spring.datasource.url=jdbc:postgresql://localhost:5432/zerothreat_db
-spring.datasource.username=zerothreat
-spring.datasource.password=<your_database_password>
-nvd.api.key=<votre-cle-api-nvd>
-```
-
-Lancer le serveur :
+### 4. Configurer le backend
 
 ```bash
-cd backend
-mvn clean install
-mvn spring-boot:run
+cp backend/config/application.properties.example backend/config/application.properties
 ```
-*Le serveur démarrera sur http://localhost:8080*
 
-### 3. Frontend (React)
+Ouvrez `backend/config/application.properties` et remplacez :
+
+| À remplacer | Par | Obligatoire |
+|---|---|---|
+| `<YOUR_DATABASE_USER>` | L'utilisateur créé à l'étape 3 | Oui |
+| `<YOUR_DATABASE_PASSWORD>` | Son mot de passe | Oui |
+| `<YOUR_JWT_SECRET>` | Le résultat de `openssl rand -hex 48` | Oui |
+| `nvd.api.key` | Une [clé NVD](https://nvd.nist.gov/developers/request-an-api-key) | Non |
+| `oauth.google.client-id` | `<YOUR_GOOGLE_ID>` | Non |
+| `oauth.google.client-secret` | `<YOUR_GOOGLE_SECRET>` | Non |
+| `oauth.github.client-id` | `<YOUR_GITHUB_ID>` | Non |
+| `oauth.github.client-secret` | `<YOUR_GITHUB_SECRET>` | Non |
+
+Ce fichier est ignoré par Git. **Ne publiez jamais ces valeurs.**
+
+### 5. Installer les dépendances du scanner
 
 ```bash
-cd frontend
-npm install
-npm run dev
+python3 -m venv scanner/.venv
 ```
-*L'application sera accessible sur http://localhost:3000*
-
-### 4. Scanner (Python)
-
-Configurer l'environnement :
 
 ```bash
-cd scanner
-python3 -m venv .venv
-source .venv/bin/activate
-pip install -r requirements.txt
+source scanner/.venv/bin/activate
 ```
 
-Créer un fichier `.env` dans `scanner/` :
-```env
-API_ENDPOINT=http://localhost:8080/api/scans/results
-API_TOKEN=<votre-token-jwt-admin>
+```bash
+pip install -r scanner/requirements.txt
 ```
 
-## Utilisation
+Gardez cet environnement activé dans le terminal du backend : c'est lui qui lance le scanner avec `python3`.
 
-1. **Accédez au Dashboard** : Ouvrez `http://localhost:3000` et créez un compte.
-2. **Lancez un Scan** : Utilisez le scanner Python pour cibler une machine.
-   ```bash
-   python scanner/scanner.py <TARGET_IP>
-   ```
-3. **Analysez les Résultats** :
-    - Les résultats apparaissent en temps réel sur le dashboard.
-    - Consultez la page de détails pour voir les ports, les failles web, les injections SQL et les **CVEs associées** (avec scores CVSS).
+### 6. Lancer le backend
 
-##  Sécurité & Légal
+Depuis la racine du projet, dans le même terminal :
 
-**IMPORTANT** : Cet outil est destiné à être utilisé **uniquement** sur des systèmes dont vous êtes propriétaire ou pour lesquels vous avez une autorisation écrite explicite. L'utilisation non autorisée d'outils de scan est illégale.
+```bash
+cd backend && mvn spring-boot:run
+```
+
+L'API répond sur http://localhost:8080. Sans connexion, http://localhost:8080/api/scans doit renvoyer une erreur 401.
+
+### 7. Lancer le frontend
+
+Dans un second terminal, depuis la racine du projet :
+
+```bash
+cd frontend && npm ci --legacy-peer-deps
+```
+
+```bash
+npm start
+```
+
+Ouvrez **http://localhost:3000**, créez un compte et lancez un scan.
+
+## Connexion avec Google et GitHub (facultatif)
+
+Sans clés, les boutons indiquent simplement que la connexion n'est pas configurée.
+
+**Google** : dans la [console Google Cloud](https://console.cloud.google.com/apis/credentials), créez un ID client OAuth de type « Application Web », avec cette URI de redirection :
+
+```text
+http://localhost:8080/login/oauth2/code/google
+```
+
+Si l'application est en mode test, ajoutez votre adresse aux utilisateurs de test.
+
+**GitHub** : dans [Developer settings](https://github.com/settings/developers), créez une OAuth App avec `http://localhost:3000` comme page d'accueil et cette adresse de retour :
+
+```text
+http://localhost:8080/login/oauth2/code/github
+```
+
+Reportez les identifiants dans `backend/config/application.properties`, puis relancez le backend.
+
+Si un compte existe déjà avec le même email, ZeroThreat demande son mot de passe une fois avant de lier les deux.
+
+## Lancer le scanner à la main
+
+```bash
+cp scanner/.env.example scanner/.env
+```
+
+Remplacez `<YOUR_SESSION_TOKEN>` par le jeton de votre session, visible dans la console du navigateur avec `localStorage.getItem('token')`. Il expire au bout de 24 h.
+
+```bash
+cd scanner && python3 scanner.py <TARGET_IP> --url "http://<TARGET_HOST>/page?id=1"
+```
+
+Avec `--no-api`, rien n'est envoyé au backend.
+
+## Tests
+
+```bash
+cd backend && mvn test
+```
+
+```bash
+cd scanner && python3 -m unittest test_sqlmap_parser test_nikto_report
+```
+
+## En cas de problème
+
+| Symptôme | Cause probable |
+|---|---|
+| Le backend s'arrête avec `Could not resolve placeholder` | `backend/config/application.properties` manque, ou le backend n'est pas lancé depuis `backend/` |
+| `password authentication failed` | Utilisateur ou mot de passe PostgreSQL incorrect |
+| `npm ci` échoue sur `yaml` | Ajoutez `--legacy-peer-deps` |
+| Un scan ne donne aucun résultat | Le journal du backend (lignes `[Scanner]`) indique l'outil manquant |
+| 0 CVE alors que des ports sont ouverts | Nmap n'a pas trouvé la version exacte du service, ou la NVD n'a pas répondu |
+| `redirect_uri_mismatch` | L'adresse de retour doit être identique au caractère près |
+
+## Limites connues
+
+- Une panne de la NVD donne 0 CVE dans le rapport ; l'erreur n'apparaît que dans le journal.
+- Les connexions externes en cours sont gardées en mémoire : prévu pour une seule instance du backend.
+- Les adresses email ne sont pas vérifiées à l'inscription.
+- Ce guide couvre un usage local. Une mise en ligne demande au minimum HTTPS et de nouvelles adresses de retour OAuth.
+
+## Organisation
+
+```text
+backend/    API Spring Boot, migrations dans src/main/resources/db/migration
+frontend/   Interface React
+scanner/    Scanner Python
+```
+
+Le dossier `src/` et le `pom.xml` à la racine sont une ancienne version du backend, qui n'est plus utilisée.
 
 ## Auteur
 
 **Abderahmane Nazim HAMIA**
-
----
-*ZeroThreat - Analysez, détectez, sécurisez.*
