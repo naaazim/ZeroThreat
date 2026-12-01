@@ -1,12 +1,11 @@
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { useState } from 'react';
-import { ThemeProvider } from '@mui/material/styles';
-import CssBaseline from '@mui/material/CssBaseline';
-import theme from './theme';
 import LandingPage from './pages/LandingPage';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import Dashboard from './pages/Dashboard';
+import Profile from './pages/Profile';
+import OAuthCallback from './pages/OAuthCallback';
 import ScanDetails from './pages/ScanDetails';
 
 function App() {
@@ -18,18 +17,26 @@ function App() {
     };
 
     return (
-        <ThemeProvider theme={theme}>
-            <CssBaseline />
+        <>
             <Router>
                 <Routes>
                     <Route path="/" element={<LandingPage />} />
                     <Route path="/login" element={<Login setIsAuthenticated={setIsAuthenticated} />} />
+                    <Route path="/oauth/callback" element={<OAuthCallback setIsAuthenticated={setIsAuthenticated} />} />
                     <Route path="/register" element={<Register setIsAuthenticated={setIsAuthenticated} />} />
                     <Route
                         path="/dashboard"
                         element={
                             <PrivateRoute>
                                 <Dashboard />
+                            </PrivateRoute>
+                        }
+                    />
+                    <Route
+                        path="/profil"
+                        element={
+                            <PrivateRoute>
+                                <Profile />
                             </PrivateRoute>
                         }
                     />
@@ -43,7 +50,7 @@ function App() {
                     />
                 </Routes>
             </Router>
-        </ThemeProvider>
+        </>
     );
 }
 

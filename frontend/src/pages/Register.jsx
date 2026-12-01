@@ -1,22 +1,7 @@
 import { useState } from 'react';
 import { useNavigate, Link } from 'react-router-dom';
-import {
-    Container,
-    Box,
-    Card,
-    CardContent,
-    TextField,
-    Button,
-    Typography,
-    Alert,
-    InputAdornment,
-    IconButton,
-    alpha,
-    useTheme,
-    Stack,
-} from '@mui/material';
-import { Visibility, VisibilityOff, PersonAdd } from '@mui/icons-material';
-import { authAPI } from '../services/api';
+import AuthLayout, { Cell, FieldGroup, FormError, PasswordToggle } from '../components/AuthLayout';
+import { authAPI, getAuthError, saveSession } from '../services/api';
 
 function Register({ setIsAuthenticated }) {
     const [formData, setFormData] = useState({
@@ -29,7 +14,19 @@ function Register({ setIsAuthenticated }) {
     const [loading, setLoading] = useState(false);
     const [showPassword, setShowPassword] = useState(false);
     const navigate = useNavigate();
-    const theme = useTheme();
+
+    // Un champ n'est signalé qu'une fois quitté, pour ne pas reprocher une saisie en cours
+    const [left, setLeft] = useState({});
+    const handleBlur = (e) => setLeft((previous) => ({ ...previous, [e.target.name]: e.target.value !== '' }));
+
+    const problems = {
+        username: left.username && formData.username.length < 3 && 'Nom d’utilisateur : 3 caractères minimum',
+        email: left.email && !/^\S+@\S+$/.test(formData.email) && 'Cet email semble incomplet',
+        password: left.password && formData.password.length < 6 && 'Mot de passe : 6 caractères minimum',
+        confirmPassword: left.confirmPassword && formData.confirmPassword !== formData.password
+            && 'Les mots de passe ne correspondent pas',
+    };
+    const problem = Object.values(problems).find(Boolean);
 
     const handleChange = (e) => {
         setFormData({ ...formData, [e.target.name]: e.target.value });
@@ -52,167 +49,91 @@ function Register({ setIsAuthenticated }) {
                 email: formData.email,
                 password: formData.password,
             });
-            localStorage.setItem('token', response.data.token);
-            localStorage.setItem('user', JSON.stringify(response.data.user));
+            saveSession(response.data);
             setIsAuthenticated(true);
             navigate('/dashboard');
         } catch (err) {
-            setError(err.response?.data?.message || "Erreur lors de l'inscription");
+            setError(getAuthError(err, "Erreur lors de l'inscription"));
         } finally {
             setLoading(false);
         }
     };
 
     return (
-        <Box
-            sx={{
-                minHeight: '100vh',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                background: `radial-gradient(circle at 10% 20%, ${alpha(theme.palette.primary.main, 0.14)} 0%, transparent 30%),
-                    radial-gradient(circle at 80% 0%, ${alpha(theme.palette.secondary.main, 0.14)} 0%, transparent 30%),
-                    linear-gradient(135deg, #0b0f16 0%, #0f1724 100%)`,
-                py: 6,
-            }}
+        <AuthLayout
+            wide
+            title="Créer votre compte"
+            text="Lancez des scans et suivez les vulnérabilités de vos serveurs"
+            legal="Scannez uniquement vos systèmes, ou ceux pour lesquels vous avez une autorisation écrite."
+            footer={<>Déjà un compte ? <Link to="/login">Se connecter</Link></>}
         >
-            <Container maxWidth="md">
-                <Card
-                    className="animate-scale-in"
-                    sx={{
-                        display: 'grid',
-                        gridTemplateColumns: { xs: '1fr', md: '1fr 1fr' },
-                        overflow: 'hidden',
-                    }}
-                >
-                    <Box
-                        sx={{
-                            p: 4,
-                            borderRight: { md: `1px solid ${alpha(theme.palette.text.primary, 0.06)}` },
-                            bgcolor: alpha(theme.palette.primary.main, 0.05),
-                        }}
-                    >
-                        <Typography variant="overline" color="text.secondary">
-                            ZeroThreat
-                        </Typography>
-                        <Typography variant="h3" sx={{ mb: 2 }}>
-                            Créer votre compte
-                        </Typography>
-                        <Typography color="text.secondary" sx={{ mb: 4 }}>
-                            Rejoignez la plateforme pour lancer des scans, suivre les vulnérabilités et partager des rapports.
-                        </Typography>
-                        <Stack spacing={2} color="text.secondary">
-                            <Stack direction="row" spacing={1}>
-                                <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: theme.palette.success.main, mt: '6px' }} />
-                                <Typography>Aucune configuration complexe</Typography>
-                            </Stack>
-                            <Stack direction="row" spacing={1}>
-                                <Box sx={{ width: 12, height: 12, borderRadius: '50%', bgcolor: theme.palette.info.main, mt: '6px' }} />
-                                <Typography>Interface conçue pour les équipes SecOps</Typography>
-                            </Stack>
-                        </Stack>
-                    </Box>
-                    <CardContent sx={{ p: { xs: 4, md: 5 } }}>
-                        <Box sx={{ textAlign: 'center', mb: 3 }}>
-                            <img src="/logo.png" alt="ZeroThreat" style={{ height: 64, marginBottom: 12 }} />
-                            <Typography variant="h5">On sécurise quoi aujourd'hui ?</Typography>
-                        </Box>
-
-                        {error && (
-                            <Alert severity="error" sx={{ mb: 3 }}>
-                                {error}
-                            </Alert>
-                        )}
-
-                        <Box component="form" onSubmit={handleSubmit}>
-                            <TextField
-                                fullWidth
-                                label="Nom d'utilisateur"
-                                name="username"
-                                value={formData.username}
-                                onChange={handleChange}
-                                required
-                                sx={{ mb: 3 }}
-                                autoComplete="username"
-                            />
-
-                            <TextField
-                                fullWidth
-                                label="Email"
-                                name="email"
-                                type="email"
-                                value={formData.email}
-                                onChange={handleChange}
-                                required
-                                sx={{ mb: 3 }}
-                                autoComplete="email"
-                            />
-
-                            <TextField
-                                fullWidth
-                                label="Mot de passe"
-                                name="password"
-                                type={showPassword ? 'text' : 'password'}
-                                value={formData.password}
-                                onChange={handleChange}
-                                required
-                                sx={{ mb: 3 }}
-                                autoComplete="new-password"
-                                InputProps={{
-                                    endAdornment: (
-                                        <InputAdornment position="end">
-                                            <IconButton onClick={() => setShowPassword(!showPassword)} edge="end">
-                                                {showPassword ? <VisibilityOff /> : <Visibility />}
-                                            </IconButton>
-                                        </InputAdornment>
-                                    ),
-                                }}
-                            />
-
-                            <TextField
-                                fullWidth
-                                label="Confirmer le mot de passe"
-                                name="confirmPassword"
-                                type={showPassword ? 'text' : 'password'}
-                                value={formData.confirmPassword}
-                                onChange={handleChange}
-                                required
-                                sx={{ mb: 4 }}
-                                autoComplete="new-password"
-                            />
-
-                            <Button
-                                type="submit"
-                                fullWidth
-                                variant="contained"
-                                size="large"
-                                disabled={loading}
-                                startIcon={<PersonAdd />}
-                                sx={{ mb: 3, py: 1.4 }}
-                            >
-                                {loading ? "Inscription..." : "S'inscrire"}
-                            </Button>
-
-                            <Box sx={{ textAlign: 'center' }}>
-                                <Typography color="text.secondary">
-                                    Déjà un compte ?{' '}
-                                    <Link
-                                        to="/login"
-                                        style={{
-                                            color: theme.palette.primary.main,
-                                            textDecoration: 'none',
-                                            fontWeight: 700,
-                                        }}
-                                    >
-                                        Se connecter
-                                    </Link>
-                                </Typography>
-                            </Box>
-                        </Box>
-                    </CardContent>
-                </Card>
-            </Container>
-        </Box>
+            <form className="form" onSubmit={handleSubmit}>
+                <FormError>{error}</FormError>
+                <div>
+                    <FieldGroup columns={2}>
+                        <Cell
+                            id="username"
+                            label="Nom d’utilisateur"
+                            name="username"
+                            value={formData.username}
+                            onChange={handleChange}
+                            onBlur={handleBlur}
+                            invalid={Boolean(problems.username)}
+                            hintId="register-hint"
+                            required
+                            autoComplete="username"
+                            autoCapitalize="none"
+                        />
+                        <Cell
+                            id="email"
+                            label="Email"
+                            name="email"
+                            type="email"
+                            value={formData.email}
+                            onChange={handleChange}
+                            onBlur={handleBlur}
+                            invalid={Boolean(problems.email)}
+                            hintId="register-hint"
+                            required
+                            autoComplete="email"
+                        />
+                        <Cell
+                            id="password"
+                            label="Mot de passe"
+                            name="password"
+                            type={showPassword ? 'text' : 'password'}
+                            value={formData.password}
+                            onChange={handleChange}
+                            onBlur={handleBlur}
+                            invalid={Boolean(problems.password)}
+                            hintId="register-hint"
+                            required
+                            autoComplete="new-password"
+                            action={<PasswordToggle visible={showPassword} onToggle={() => setShowPassword(!showPassword)} />}
+                        />
+                        <Cell
+                            id="confirmPassword"
+                            label="Confirmer"
+                            name="confirmPassword"
+                            type={showPassword ? 'text' : 'password'}
+                            value={formData.confirmPassword}
+                            onChange={handleChange}
+                            onBlur={handleBlur}
+                            invalid={Boolean(problems.confirmPassword)}
+                            hintId="register-hint"
+                            required
+                            autoComplete="new-password"
+                        />
+                    </FieldGroup>
+                    <p id="register-hint" className={problem ? 'field-hint is-error' : 'field-hint'} aria-live="polite">
+                        {problem || '3 caractères minimum pour le nom, 6 pour le mot de passe'}
+                    </p>
+                </div>
+                <button type="submit" className="button button-main" disabled={loading}>
+                    {loading ? 'Inscription en cours' : 'S’inscrire'}
+                </button>
+            </form>
+        </AuthLayout>
     );
 }
 

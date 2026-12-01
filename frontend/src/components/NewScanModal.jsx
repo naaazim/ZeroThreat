@@ -1,26 +1,11 @@
 import { useState } from 'react';
-import {
-    Dialog,
-    DialogTitle,
-    DialogContent,
-    DialogActions,
-    TextField,
-    Button,
-    Alert,
-    Box,
-    Typography,
-    IconButton,
-    alpha,
-    useTheme,
-} from '@mui/material';
-import { Close, RocketLaunch } from '@mui/icons-material';
 import { scanAPI } from '../services/api';
+import Sheet from './Sheet';
 
 function NewScanModal({ open, onClose, onScanStarted, onScanLaunched }) {
     const [target, setTarget] = useState('');
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState('');
-    const theme = useTheme();
 
     const handleSubmit = async (e) => {
         e.preventDefault();
@@ -43,71 +28,40 @@ function NewScanModal({ open, onClose, onScanStarted, onScanLaunched }) {
     };
 
     const handleClose = () => {
-        setTarget('');
         setError('');
         onClose();
     };
 
     return (
-        <Dialog
-            open={open}
-            onClose={handleClose}
-            maxWidth="sm"
-            fullWidth
-            TransitionProps={{
-                timeout: 400,
-            }}
-        >
-            <DialogTitle sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
-                    <RocketLaunch color="primary" />
-                    <Typography variant="h5" component="span">
-                        Nouveau Scan
-                    </Typography>
-                </Box>
-                <IconButton onClick={handleClose} size="small">
-                    <Close />
-                </IconButton>
-            </DialogTitle>
-
-            <Box component="form" onSubmit={handleSubmit}>
-                <DialogContent>
-                    <Typography color="text.secondary" sx={{ mb: 3 }}>
-                        Entrez l'adresse IP ou l'URL cible. Nous la normalisons automatiquement pour Nmap, SQLMap et Nikto.
-                    </Typography>
-
-                    {error && (
-                        <Alert severity="error" sx={{ mb: 3 }}>
-                            {error}
-                        </Alert>
-                    )}
-
-                    <TextField
-                        fullWidth
-                        label="Cible (IP ou URL)"
-                        placeholder="ex: 192.168.1.1 ou http://example.com"
+        <Sheet open={open} onClose={handleClose} labelledBy="new-scan-title" title="Nouveau scan">
+            <form className="form" onSubmit={handleSubmit}>
+                <p className="sheet-text">Une IP, un domaine ou une URL. Gardez les paramètres de l’URL, SQLMap les teste.</p>
+                {error && <p className="alert" role="alert">{error}</p>}
+                <div className="field">
+                    <div className="field-top"><label htmlFor="scan-target">Cible</label></div>
+                    <input
+                        id="scan-target"
+                        className="input code"
+                        placeholder="http://site.local/page?id=1"
                         value={target}
                         onChange={(e) => setTarget(e.target.value)}
+                        maxLength={240}
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        spellCheck={false}
+                        data-autofocus
                         required
-                        autoFocus
-                        sx={{
-                            '& .MuiInputBase-root': {
-                                bgcolor: alpha(theme.palette.primary.main, 0.04),
-                            },
-                        }}
                     />
-                </DialogContent>
-
-                <DialogActions sx={{ px: 3, pb: 3 }}>
-                    <Button onClick={handleClose} color="inherit">
-                        Annuler
-                    </Button>
-                    <Button type="submit" variant="contained" disabled={loading} startIcon={<RocketLaunch />}>
-                        {loading ? 'Lancement...' : 'Scanner'}
-                    </Button>
-                </DialogActions>
-            </Box>
-        </Dialog>
+                    <p className="note">Uniquement vos systèmes, ou ceux pour lesquels vous avez une autorisation écrite</p>
+                </div>
+                <div className="sheet-actions">
+                    <button type="button" className="button button-quiet" onClick={handleClose}>Annuler</button>
+                    <button type="submit" className="button button-main" disabled={loading}>
+                        {loading ? 'Lancement en cours' : 'Lancer le scan'}
+                    </button>
+                </div>
+            </form>
+        </Sheet>
     );
 }
 

@@ -1,6 +1,6 @@
 import axios from 'axios';
 
-const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8080/api';
+export const API_BASE_URL = process.env.REACT_APP_API_URL || 'http://localhost:8080/api';
 
 const api = axios.create({
     baseURL: API_BASE_URL,
@@ -25,7 +25,9 @@ api.interceptors.request.use(
 api.interceptors.response.use(
     (response) => response,
     (error) => {
-        if (error.response?.status === 401) {
+        // Un 401 sur /auth/* signifie « identifiants refusés » : le formulaire affiche l'erreur.
+        const isAuthRequest = error.config?.url?.startsWith('/auth/');
+        if (error.response?.status === 401 && !isAuthRequest) {
             localStorage.removeItem('token');
             localStorage.removeItem('user');
             window.location.href = '/login';
@@ -37,6 +39,24 @@ api.interceptors.response.use(
 export const authAPI = {
     register: (data) => api.post('/auth/register', data),
     login: (data) => api.post('/auth/login', data),
+};
+
+// Messages renvoyés par le backend dans le champ `error`
+const AUTH_ERRORS = {
+    'Invalid username or password': 'Nom d’utilisateur ou mot de passe incorrect',
+    'Username is already taken': 'Ce nom d’utilisateur est déjà pris',
+    'Email is already in use': 'Cet email est déjà utilisé',
+};
+
+export const getAuthError = (err, fallback) => {
+    if (!err.response) return 'Serveur injoignable, réessayez dans un instant';
+    return AUTH_ERRORS[err.response.data?.error] || fallback;
+};
+
+// Le backend renvoie { token, type, id, username, email }
+export const saveSession = ({ token, id, username, email }) => {
+    localStorage.setItem('token', token);
+    localStorage.setItem('user', JSON.stringify({ id, username, email }));
 };
 
 export const scanAPI = {
